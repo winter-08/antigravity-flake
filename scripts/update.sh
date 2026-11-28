@@ -3,12 +3,16 @@ base_url="https://storage.googleapis.com/antigravity-public/antigravity-cli"
 fetch() {
   local step=$1 url=$2 response rc status
   shift 2
+  fetch_http=
+  fetch_rc=0
   if response=$(curl --fail --silent --show-error --location \
     --write-out '\n%{http_code}' "$@" "$url"); then
     printf '%s' "${response%$'\n'*}"
   else
     rc=$?
+    fetch_rc=$rc
     status=${response##*$'\n'}
+    fetch_http=$status
     if [[ $status =~ ^[1-9][0-9]{2}$ ]]; then
       printf 'Failed to fetch %s (HTTP %s; curl exit %s)\n' "$step" "$status" "$rc" >&2
     else
@@ -25,9 +29,56 @@ if [[ -z $version ]]; then
   exit 1
 fi
 
-if [[ -f sources.json ]] && [[ $(jq --raw-output .version sources.json) == "$version" ]]; then
+pinned=
+if [[ -f sources.json ]]; then
+  pinned=$(jq --exit-status --raw-output '.version' sources.json)
+fi
+if [[ $pinned == "$version" ]]; then
   echo "Already at Antigravity CLI $version"
   exit 0
+fi
+
+stable_version() {
+  [[ $1 =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+}
+
+version_lt() {
+  jq --exit-status --null-input --arg a "$1" --arg b "$2" \
+    'def parts: split(".") | map(tonumber); ($a | parts) < ($b | parts)' >/dev/null
+}
+
+github_releases="https://api.github.com/repos/google-antigravity/antigravity-cli/releases"
+auth=()
+if [[ -n ${GITHUB_TOKEN:-} ]]; then
+  auth=(--header "Authorization: Bearer $GITHUB_TOKEN")
+fi
+
+# Require a published mirror. If the marker is ahead of GitHub, try the
+# latest stable mirror release instead, but never downgrade the current pin.
+if fetch "GitHub release tag for $version" "$github_releases/tags/$version" "${auth[@]}" >/dev/null; then
+  :
+elif [[ $fetch_http == 404 ]]; then
+  release=$(fetch "latest stable GitHub release" "$github_releases/latest" "${auth[@]}") || exit $?
+  fallback=$(jq --exit-status --raw-output \
+    'select(.draft == false and .prerelease == false) | .tag_name | strings' <<<"$release")
+  if ! stable_version "$version" || ! stable_version "$fallback" || ! version_lt "$fallback" "$version"; then
+    printf 'Cannot select a stable mirror older than GCS version %s (GitHub tag: %s)\n' "$version" "$fallback" >&2
+    exit 1
+  fi
+  if [[ -n $pinned ]]; then
+    if ! stable_version "$pinned"; then
+      printf 'Cannot compare the current pin %s to fallback %s\n' "$pinned" "$fallback" >&2
+      exit 1
+    fi
+    if ! version_lt "$pinned" "$fallback"; then
+      printf 'Keeping Antigravity CLI %s; GitHub only mirrors %s and the GCS marker is %s\n' "$pinned" "$fallback" "$version"
+      exit 0
+    fi
+  fi
+  printf 'GitHub has not mirrored %s; using %s from both sources\n' "$version" "$fallback"
+  version=$fallback
+else
+  exit "$fetch_rc"
 fi
 
 manifest=$(fetch "GCS manifest for $version" "$base_url/$version/manifest.json") || exit $?
@@ -46,16 +97,6 @@ url_for() {
   local key=$1
   jq --exit-status --raw-output --arg key "$key" '.platforms[$key].url' <<<"$manifest"
 }
-
-# Verify that the corresponding GitHub release tag is also published so the
-# fallback mirror in fetchurl is valid.
-auth=()
-if [[ -n ${GITHUB_TOKEN:-} ]]; then
-  auth=(--header "Authorization: Bearer $GITHUB_TOKEN")
-fi
-fetch "GitHub release tag for $version" \
-  "https://api.github.com/repos/google-antigravity/antigravity-cli/releases/tags/$version" \
-  "${auth[@]}" >/dev/null || exit $?
 
 jq --null-input \
   --arg version "$version" \
