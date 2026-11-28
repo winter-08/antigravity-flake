@@ -1,6 +1,25 @@
 base_url="https://storage.googleapis.com/antigravity-public/antigravity-cli"
 
-version=$(curl --fail --silent --show-error --location "$base_url/latest" | tr -d '[:space:]')
+fetch() {
+  local step=$1 url=$2 response rc status
+  shift 2
+  if response=$(curl --fail --silent --show-error --location \
+    --write-out '\n%{http_code}' "$@" "$url"); then
+    printf '%s' "${response%$'\n'*}"
+  else
+    rc=$?
+    status=${response##*$'\n'}
+    if [[ $status =~ ^[1-9][0-9]{2}$ ]]; then
+      printf 'Failed to fetch %s (HTTP %s; curl exit %s)\n' "$step" "$status" "$rc" >&2
+    else
+      printf 'Failed to fetch %s (no HTTP response; curl exit %s)\n' "$step" "$rc" >&2
+    fi
+    return "$rc"
+  fi
+}
+
+marker=$(fetch "GCS latest marker" "$base_url/latest") || exit $?
+version=$(tr -d '[:space:]' <<<"$marker")
 if [[ -z $version ]]; then
   echo "Failed to determine latest Antigravity CLI version" >&2
   exit 1
@@ -11,7 +30,7 @@ if [[ -f sources.json ]] && [[ $(jq --raw-output .version sources.json) == "$ver
   exit 0
 fi
 
-manifest=$(curl --fail --silent --show-error --location "$base_url/$version/manifest.json")
+manifest=$(fetch "GCS manifest for $version" "$base_url/$version/manifest.json") || exit $?
 
 whole_version=$(jq --exit-status --raw-output '.platforms."linux-x64".url | split("/")[5]' <<<"$manifest")
 build_id=${whole_version#"$version"-}
@@ -34,8 +53,9 @@ auth=()
 if [[ -n ${GITHUB_TOKEN:-} ]]; then
   auth=(--header "Authorization: Bearer $GITHUB_TOKEN")
 fi
-curl --fail --silent --show-error --location "${auth[@]}" \
-  "https://api.github.com/repos/google-antigravity/antigravity-cli/releases/tags/$version" >/dev/null
+fetch "GitHub release tag for $version" \
+  "https://api.github.com/repos/google-antigravity/antigravity-cli/releases/tags/$version" \
+  "${auth[@]}" >/dev/null || exit $?
 
 jq --null-input \
   --arg version "$version" \
