@@ -1,4 +1,4 @@
-name: Update Antigravity CLI
+name: Update Antigravity
 
 on:
   schedule:
@@ -16,30 +16,54 @@ jobs:
 
       - uses: cachix/install-nix-action@v31
 
-      - name: Update sources.json
+      - name: Update pinned sources
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: nix run .#update
 
       - name: Verify builds when updated
         run: |
-          if git diff --quiet sources.json; then
-            echo "Already up to date."
-          else
+          if ! git diff --quiet pkgs/antigravity-cli/sources.json; then
             nix build .#antigravity-cli --print-build-logs
             ./result/bin/agy --version
             nix build .#antigravity-cli-musl --print-build-logs
             ./result/bin/agy --version
           fi
 
+          if ! git diff --quiet pkgs/antigravity-hub/sources.json; then
+            nix build .#antigravity-hub --print-build-logs
+          fi
+
+          if git diff --quiet pkgs/antigravity-cli/sources.json pkgs/antigravity-hub/sources.json; then
+            echo "Already up to date."
+          fi
+
       - name: Commit and push changes
         run: |
-          if git diff --exit-code sources.json; then
-            echo "No changes to commit."
-          else
-            git config --local user.email "github-actions[bot]@users.noreply.github.com"
-            git config --local user.name "github-actions[bot]"
-            git add sources.json
-            git commit -m "Update Antigravity CLI to $(jq -r .version sources.json)"
-            git push
+          cli_changed=0
+          hub_changed=0
+          if ! git diff --quiet pkgs/antigravity-cli/sources.json; then
+            cli_changed=1
           fi
+          if ! git diff --quiet pkgs/antigravity-hub/sources.json; then
+            hub_changed=1
+          fi
+
+          if [[ $cli_changed -eq 0 && $hub_changed -eq 0 ]]; then
+            echo "No changes to commit."
+            exit 0
+          fi
+
+          if [[ $cli_changed -eq 1 && $hub_changed -eq 1 ]]; then
+            msg="Update Antigravity CLI to $(jq -r .version pkgs/antigravity-cli/sources.json) and Hub to $(jq -r .version pkgs/antigravity-hub/sources.json)"
+          elif [[ $cli_changed -eq 1 ]]; then
+            msg="Update Antigravity CLI to $(jq -r .version pkgs/antigravity-cli/sources.json)"
+          else
+            msg="Update Antigravity Hub to $(jq -r .version pkgs/antigravity-hub/sources.json)"
+          fi
+
+          git config --local user.email "github-actions[bot]@users.noreply.github.com"
+          git config --local user.name "github-actions[bot]"
+          git add pkgs/antigravity-cli/sources.json pkgs/antigravity-hub/sources.json
+          git commit -m "$msg"
+          git push
