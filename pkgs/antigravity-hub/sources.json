@@ -1,22 +1,22 @@
 {
-  "version": "2.40.0",
-  "buildId": "5902526466359296",
+  "version": "2.41.1",
+  "buildId": "6030960702128128",
   "platforms": {
     "x86_64-linux": {
-      "url": "https://storage.googleapis.com/antigravity-public/antigravity-hub/2.40.0-5902526466359296/linux-x64/Antigravity.deb",
-      "hash": "sha512-cy5vAztmUCAPPQD0M3RuiKvCZCws11sLnb+VAWoo4a0HyzkkXm67qGhYl5ExwM5v26sbzBbur5x4YRPphYopNA=="
+      "url": "https://storage.googleapis.com/antigravity-public/antigravity-hub/2.41.1-6030960702128128/linux-x64/Antigravity.deb",
+      "hash": "sha512-lW3EL7/GgxqqYe5QnX08VQhDG6Y12xXl2a34iFWizzxEUHcdEBojgccY42Mtwth4B3PV3ZlZMxaU9p3jbYN4UQ=="
     },
     "aarch64-linux": {
-      "url": "https://storage.googleapis.com/antigravity-public/antigravity-hub/2.40.0-5902526466359296/linux-arm/Antigravity.deb",
-      "hash": "sha512-GnmuqAD3WXeVs6X4aaG1adgXW8oBZctnorBV929H7exEq6tmIpiNW2e2m299H1hyzuLWHHJGxfOTyhqRNM2mMw=="
+      "url": "https://storage.googleapis.com/antigravity-public/antigravity-hub/2.41.1-6030960702128128/linux-arm/Antigravity.deb",
+      "hash": "sha512-F+zi3HXWaG2jHULfbGvxs4s8rXz+b7yeN8oPEYhCiHrEV/SkUiCDEmaWxbSNHXMXeafvn4p1ezp4LvMchouXwQ=="
     },
     "x86_64-darwin": {
-      "url": "https://storage.googleapis.com/antigravity-public/antigravity-hub/2.40.0-5902526466359296/darwin-x64/Antigravity.zip",
-      "hash": "sha512-E5Mys+TEBmaoXzrB2A2VtdYN/51AmmHhfl8XeMfRg/6l1GBmlwdweGrh5obaXK5fP4TyZEdaHw/5zcJ3U4qlcg=="
+      "url": "https://storage.googleapis.com/antigravity-public/antigravity-hub/2.41.1-6030960702128128/darwin-x64/Antigravity.zip",
+      "hash": "sha512-ya56PZ9oS1Yp25VKixzWsC2nULnPJi/6dUsfr3h1gJSKbShcuhvUw6Tm9b0G5jjwicM+Kuh/KAPBZEU65GQJwQ=="
     },
     "aarch64-darwin": {
-      "url": "https://storage.googleapis.com/antigravity-public/antigravity-hub/2.40.0-5902526466359296/darwin-arm/Antigravity.zip",
-      "hash": "sha512-pBpwpaxkgyxz7s6xeOVD9D3799R4a5MvERsz8ZvHyqgN5wowHJUH5MBVoHXGrUDEIonFkfsimLEAfRnQEvNblg=="
+      "url": "https://storage.googleapis.com/antigravity-public/antigravity-hub/2.41.1-6030960702128128/darwin-arm/Antigravity.zip",
+      "hash": "sha512-gQlySfRK27RN9r4VI3fd1sPwTyQaxPEBAJiM96rvJ4ibGUvRwhyQX+k9fRurZJ46o0qjthJnNlt0NviluUYgkQ=="
     }
   }
 }
