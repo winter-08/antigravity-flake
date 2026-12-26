@@ -170,7 +170,8 @@ stdenv.mkDerivation {
           "$out/share/antigravity/AppRun" \
           "$out/share/antigravity/.DirIcon" \
           "$out/share/antigravity/usr" \
-          "$out/share/antigravity"/*.desktop
+          "$out/share/antigravity"/*.desktop \
+          "$out/share/antigravity"/*.png
 
         if [[ -d "${appimageContents}/usr/share/icons" ]]; then
           cp -a "${appimageContents}/usr/share/icons/." "$out/share/icons/"
