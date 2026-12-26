@@ -5,43 +5,80 @@ on:
     branches: [master]
   pull_request:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      target:
+        description: "Package group to verify: all, cli, or hub"
+        type: string
+        default: "all"
+      overlay-artifact:
+        description: "Optional artifact name containing updated sources.json or flake.lock overlay"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
 
 jobs:
-  linux:
-    runs-on: ubuntu-latest
+  check:
+    name: check (${{ matrix.system }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            system: x86_64-linux
+          - os: ubuntu-24.04-arm
+            system: aarch64-linux
+          - os: macos-latest
+            system: aarch64-darwin
     steps:
       - uses: actions/checkout@v6
 
-      - uses: cachix/install-nix-action@v31
+      - name: Apply overlay artifact
+        if: inputs.overlay-artifact != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.overlay-artifact }}
+          path: .
+
+      - uses: DeterminateSystems/determinate-nix-action@v3
 
       - name: Check flake evaluation
+        if: matrix.system == 'x86_64-linux'
         run: nix flake check --no-build
 
-      - name: Build glibc package
-        run: nix build .#antigravity-cli --print-build-logs
-
-      - name: Verify glibc ELF RUNPATH and version
+      - name: Build and verify Antigravity CLI
+        if: inputs.target == '' || inputs.target == 'all' || inputs.target == 'cli'
         run: |
+          nix build --print-build-logs .#antigravity-cli
           ./result/bin/agy --version
-          readelf -d ./result/libexec/agy | grep -E 'RUNPATH|RPATH'
+          nix build --no-link --print-build-logs .#checks.${{ matrix.system }}.antigravity-cli-version
+          if [[ "${{ matrix.system }}" == *-linux ]]; then
+            readelf -d ./result/libexec/agy | grep -E 'RUNPATH|RPATH'
+          fi
 
-      - name: Build static musl package
-        run: nix build .#antigravity-cli-musl --print-build-logs
-
-      - name: Verify static musl ELF and version
+      - name: Build and verify Antigravity CLI (musl, if published)
+        if: endsWith(matrix.system, '-linux') && (inputs.target == '' || inputs.target == 'all' || inputs.target == 'cli')
         run: |
-          ./result/bin/agy --version
-          readelf -d ./result/libexec/agy | grep -q "no dynamic section"
+          if nix eval --json .#packages.${{ matrix.system }} --apply 'builtins.hasAttr "antigravity-cli-musl"' | grep -qx true; then
+            nix build --print-build-logs .#antigravity-cli-musl
+            ./result/bin/agy --version
+            nix build --no-link --print-build-logs .#checks.${{ matrix.system }}.antigravity-cli-musl-version
+            readelf -d ./result/libexec/agy | grep -q "no dynamic section"
+          else
+            echo "antigravity-cli-musl not exposed for this release; skipping"
+          fi
 
-  darwin:
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v6
+      - name: Verify Antigravity CLI Darwin code signature
+        if: endsWith(matrix.system, '-darwin') && (inputs.target == '' || inputs.target == 'all' || inputs.target == 'cli')
+        run: nix build --no-link --print-build-logs --option sandbox false .#checks.${{ matrix.system }}.codesign-cli
 
-      - uses: cachix/install-nix-action@v31
+      - name: Build and verify Antigravity Hub
+        if: inputs.target == '' || inputs.target == 'all' || inputs.target == 'hub'
+        run: nix build --no-link --print-build-logs .#checks.${{ matrix.system }}.antigravity-hub
 
-      - name: Build darwin package
-        run: nix build .#antigravity-cli --print-build-logs
-
-      - name: Verify version
-        run: ./result/bin/agy --version
+      - name: Verify Antigravity Hub Darwin code signature
+        if: endsWith(matrix.system, '-darwin') && (inputs.target == '' || inputs.target == 'all' || inputs.target == 'hub')
+        run: nix build --no-link --print-build-logs --option sandbox false .#checks.${{ matrix.system }}.codesign-hub

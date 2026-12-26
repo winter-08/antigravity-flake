@@ -1,22 +1,26 @@
 {
-  "version": "2.41.1",
-  "buildId": "6030960702128128",
-  "platforms": {
-    "x86_64-linux": {
-      "url": "https://storage.googleapis.com/antigravity-public/antigravity-hub/2.41.1-6030960702128128/linux-x64/Antigravity.deb",
-      "hash": "sha512-lW3EL7/GgxqqYe5QnX08VQhDG6Y12xXl2a34iFWizzxEUHcdEBojgccY42Mtwth4B3PV3ZlZMxaU9p3jbYN4UQ=="
-    },
-    "aarch64-linux": {
-      "url": "https://storage.googleapis.com/antigravity-public/antigravity-hub/2.41.1-6030960702128128/linux-arm/Antigravity.deb",
-      "hash": "sha512-F+zi3HXWaG2jHULfbGvxs4s8rXz+b7yeN8oPEYhCiHrEV/SkUiCDEmaWxbSNHXMXeafvn4p1ezp4LvMchouXwQ=="
-    },
-    "x86_64-darwin": {
-      "url": "https://storage.googleapis.com/antigravity-public/antigravity-hub/2.41.1-6030960702128128/darwin-x64/Antigravity.zip",
-      "hash": "sha512-ya56PZ9oS1Yp25VKixzWsC2nULnPJi/6dUsfr3h1gJSKbShcuhvUw6Tm9b0G5jjwicM+Kuh/KAPBZEU65GQJwQ=="
-    },
-    "aarch64-darwin": {
-      "url": "https://storage.googleapis.com/antigravity-public/antigravity-hub/2.41.1-6030960702128128/darwin-arm/Antigravity.zip",
-      "hash": "sha512-gQlySfRK27RN9r4VI3fd1sPwTyQaxPEBAJiM96rvJ4ibGUvRwhyQX+k9fRurZJ46o0qjthJnNlt0NviluUYgkQ=="
-    }
+  "x86_64-linux": {
+    "version": "2.43.1",
+    "buildId": "4643048328658944",
+    "url": "https://storage.googleapis.com/antigravity-public/antigravity-hub/2.43.1-4643048328658944/linux-x64/Antigravity.AppImage",
+    "hash": "sha512-oKavZLlD9A4wOwhsPw6ZrpNwIzXVmesFN+8yRuv7VwBsMuizOShjiuy34OynjSrxPjueqwC5yFKpxwsAi4V7Dw=="
+  },
+  "aarch64-linux": {
+    "version": "2.43.1",
+    "buildId": "4643048328658944",
+    "url": "https://storage.googleapis.com/antigravity-public/antigravity-hub/2.43.1-4643048328658944/linux-arm/Antigravity.AppImage",
+    "hash": "sha512-tlM2MMjxD0l3Ad3mHRhMbVOUdZS0qwCADbUgmdNVAC48oLI5gVheY6WicnxXLH4+h6UklZD8uwI7jcksXppx5Q=="
+  },
+  "x86_64-darwin": {
+    "version": "2.43.1",
+    "buildId": "4643048328658944",
+    "url": "https://storage.googleapis.com/antigravity-public/antigravity-hub/2.43.1-4643048328658944/darwin-x64/Antigravity.zip",
+    "hash": "sha512-Yk4ypwjXOUwAi1rl0MqXc0kx1wT5MePTVpeoAyJUXMGwWjn9zkFeptCXwPA1Q4kofKWRRHgYtLeptQzqtg9beQ=="
+  },
+  "aarch64-darwin": {
+    "version": "2.43.1",
+    "buildId": "4643048328658944",
+    "url": "https://storage.googleapis.com/antigravity-public/antigravity-hub/2.43.1-4643048328658944/darwin-arm/Antigravity.zip",
+    "hash": "sha512-c1c0dSIZf2xCBtkKF3WVFCTO61z1Yks34FUTAWIGY9r4eLM30Z5TxhsUCwAVDLq9PCy528uyNslvqx39ruj0ug=="
   }
 }

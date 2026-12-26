@@ -7,10 +7,13 @@
     { self, nixpkgs }:
     let
       inherit (nixpkgs) lib;
-      inherit (lib.attrsets) genAttrs optionalAttrs;
+      inherit (lib.attrsets) genAttrs hasAttr optionalAttrs;
       inherit (lib.lists) elem;
       inherit (lib.meta) getExe;
       inherit (lib.strings) fileContents getName;
+      inherit (lib.trivial) importJSON;
+
+      cliSources = importJSON ./pkgs/antigravity-cli/sources.json;
 
       supportedSystems = [
         "x86_64-linux"
@@ -46,11 +49,14 @@
           antigravity = antigravity-hub;
           default = antigravity-cli;
         }
-        // optionalAttrs pkgs.stdenvNoCC.hostPlatform.isLinux {
-          antigravity-cli-musl = pkgs.callPackage ./pkgs/antigravity-cli/package.nix {
-            useMusl = true;
-          };
-        }
+        //
+          optionalAttrs
+            (pkgs.stdenvNoCC.hostPlatform.isLinux && hasAttr "musl" (cliSources.platforms.${system} or { }))
+            {
+              antigravity-cli-musl = pkgs.callPackage ./pkgs/antigravity-cli/package.nix {
+                useMusl = true;
+              };
+            }
       );
 
       overlays.default = final: _prev: {
@@ -68,34 +74,22 @@
           agy = self.packages.${system}.antigravity-cli;
           hub = self.packages.${system}.antigravity-hub;
 
-          updateCli = pkgs.writeShellApplication {
-            name = "update-antigravity-cli";
-            runtimeInputs = [
-              pkgs.curl
-              pkgs.jq
-              pkgs.nix
-            ];
-            text = fileContents ./scripts/update-cli.sh;
-          };
+          updateCli = pkgs.writeScriptBin "update-antigravity-cli" ''
+            #!${getExe pkgs.nushell}
+            ${fileContents ./scripts/update-cli.nu}
+          '';
 
-          updateHub = pkgs.writeShellApplication {
-            name = "update-antigravity-hub";
-            runtimeInputs = [
-              pkgs.curl
-              pkgs.jq
-              pkgs.yq-go
-            ];
-            text = fileContents ./scripts/update-hub.sh;
-          };
+          updateHub = pkgs.writeScriptBin "update-antigravity-hub" ''
+            #!${getExe pkgs.nushell}
+            ${fileContents ./scripts/update-hub.nu}
+          '';
 
-          update = pkgs.writeShellApplication {
-            name = "update-antigravity";
-            runtimeInputs = [
-              updateCli
-              updateHub
-            ];
-            text = fileContents ./scripts/update.sh;
-          };
+          update = pkgs.writeScriptBin "update-antigravity" ''
+            #!${getExe pkgs.nushell}
+            let cli_ok = try { ^${getExe updateCli}; true } catch { false }
+            let hub_ok = try { ^${getExe updateHub}; true } catch { false }
+            if not ($cli_ok and $hub_ok) { exit 1 }
+          '';
         in
         {
           default = {
@@ -139,6 +133,38 @@
             program = getExe updateHub;
             meta.description = "Pin the newest Antigravity desktop app release in pkgs/antigravity-hub/sources.json";
           };
+        }
+      );
+
+      checks = forAllSystems (
+        system:
+        let
+          pkgs = pkgsFor system;
+          agy = self.packages.${system}.antigravity-cli;
+          hub = self.packages.${system}.antigravity-hub;
+        in
+        {
+          antigravity-cli-version = pkgs.runCommand "antigravity-cli-version-check" { } ''
+            ${getExe agy} --version | tee "$out"
+          '';
+
+          antigravity-hub = hub;
+        }
+        // optionalAttrs (hasAttr "antigravity-cli-musl" self.packages.${system}) {
+          antigravity-cli-musl-version = pkgs.runCommand "antigravity-cli-musl-version-check" { } ''
+            ${getExe self.packages.${system}.antigravity-cli-musl} --version | tee "$out"
+          '';
+        }
+        // optionalAttrs pkgs.stdenvNoCC.hostPlatform.isDarwin {
+          codesign-cli = pkgs.runCommand "antigravity-cli-codesign-check" { } ''
+            /usr/bin/codesign --verify --strict "${agy}/libexec/agy"
+            touch "$out"
+          '';
+
+          codesign-hub = pkgs.runCommand "antigravity-hub-codesign-check" { } ''
+            /usr/bin/codesign --verify --deep --strict "${hub}/Applications/Antigravity.app"
+            touch "$out"
+          '';
         }
       );
 

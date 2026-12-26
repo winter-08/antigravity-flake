@@ -1,0 +1,175 @@
+name: Update Antigravity Hub
+
+on:
+  schedule:
+    - cron: "47 */6 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: update-antigravity-hub
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      status: ${{ steps.update.outputs.status }}
+      pinned: ${{ steps.update.outputs.pinned }}
+      upstream: ${{ steps.update.outputs.upstream }}
+      notes: ${{ steps.update.outputs.notes }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: hustcer/setup-nu@v3
+        with:
+          version: "*"
+
+      - name: Check upstream Antigravity Hub release
+        id: update
+        run: nu scripts/update-hub.nu
+
+      - name: Stage updated sources overlay
+        if: steps.update.outputs.status == 'updated'
+        run: |
+          mkdir -p .update-overlay/pkgs/antigravity-hub
+          cp pkgs/antigravity-hub/sources.json .update-overlay/pkgs/antigravity-hub/sources.json
+
+      - name: Upload updated sources overlay
+        if: steps.update.outputs.status == 'updated'
+        uses: actions/upload-artifact@v4
+        with:
+          name: updated-hub-sources
+          path: .update-overlay
+          retention-days: 1
+
+  verify:
+    needs: check
+    if: needs.check.outputs.status == 'updated'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+    with:
+      target: hub
+      overlay-artifact: updated-hub-sources
+
+  merge:
+    needs: [check, verify]
+    if: needs.check.outputs.status == 'updated'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      UPSTREAM_VERSION: ${{ needs.check.outputs.upstream }}
+      UPDATE_NOTES: ${{ needs.check.outputs.notes }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: master
+
+      - name: Apply verified sources overlay
+        uses: actions/download-artifact@v4
+        with:
+          name: updated-hub-sources
+          path: .
+
+      - name: Create and rebase-merge update PR
+        run: |
+          if git diff --quiet pkgs/antigravity-hub/sources.json; then
+            echo "No changes to commit."
+            exit 0
+          fi
+
+          branch="update-hub-${{ github.run_id }}-${{ github.run_attempt }}"
+          title="Update Antigravity Hub to $UPSTREAM_VERSION"
+
+          git config --local user.email "github-actions[bot]@users.noreply.github.com"
+          git config --local user.name "github-actions[bot]"
+          git checkout -b "$branch"
+          git add pkgs/antigravity-hub/sources.json
+          git commit -m "$title"
+          git push -u origin "$branch"
+
+          diff_out=$(git diff HEAD^ -- pkgs/antigravity-hub/sources.json)
+          body=$(cat <<EOF
+          $UPDATE_NOTES
+
+          Verified on \`x86_64-linux\`, \`aarch64-linux\`, and \`aarch64-darwin\` (including macOS code signature verification).
+
+          \`\`\`diff
+          $diff_out
+          \`\`\`
+          EOF
+          )
+
+          pr_url=$(gh pr create --base master --head "$branch" --title "$title" --body "$body")
+          gh pr merge "$pr_url" --rebase --delete-branch || { gh pr close "$pr_url" --delete-branch; exit 1; }
+
+  notify:
+    needs: [check, verify, merge]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      CHECK_RESULT: ${{ needs.check.result }}
+      VERIFY_RESULT: ${{ needs.verify.result }}
+      MERGE_RESULT: ${{ needs.merge.result }}
+      CHECK_STATUS: ${{ needs.check.outputs.status }}
+      CHECK_PINNED: ${{ needs.check.outputs.pinned }}
+      CHECK_UPSTREAM: ${{ needs.check.outputs.upstream }}
+      CHECK_NOTES: ${{ needs.check.outputs.notes }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: Update deduplicated failure issue
+        run: |
+          title="[Updater] Antigravity Hub update failing"
+          label="updater-broken"
+
+          issue_number=$(gh issue list \
+            --repo "${{ github.repository }}" \
+            --state open \
+            --label "$label" \
+            --json number,title \
+            --jq ".[] | select(.title == \"$title\") | .number" | head -n 1 || true)
+
+          if [[ $CHECK_RESULT == "failure" || $VERIFY_RESULT == "failure" || $MERGE_RESULT == "failure" ]]; then
+            gh label create "$label" \
+              --repo "${{ github.repository }}" \
+              --description "Automated flake updater failure" \
+              --color "d93f0b" \
+              --force
+
+            body=$(cat <<EOF
+          Automated updates for **Antigravity Hub** are currently failing.
+
+          - **Latest failed run:** $RUN_URL
+          - **Job results:** check=\`$CHECK_RESULT\`, verify=\`$VERIFY_RESULT\`, merge=\`$MERGE_RESULT\`
+          - **Pinned:** \`${CHECK_PINNED:-unknown}\`
+          - **Upstream:** \`${CHECK_UPSTREAM:-unknown}\`
+          - **Notes:** ${CHECK_NOTES:-See workflow run logs for details.}
+
+          This issue will be updated in place while failures persist and closed automatically on the next healthy run.
+          EOF
+          )
+
+            if [[ -n $issue_number ]]; then
+              gh issue edit "$issue_number" --repo "${{ github.repository }}" --body "$body"
+            else
+              gh issue create --repo "${{ github.repository }}" --title "$title" --label "$label" --body "$body"
+            fi
+          elif [[ -n $issue_number ]] \
+            && [[ $CHECK_RESULT == "success" ]] \
+            && [[ $VERIFY_RESULT == "success" || $VERIFY_RESULT == "skipped" ]] \
+            && [[ $MERGE_RESULT == "success" || $MERGE_RESULT == "skipped" ]] \
+            && [[ $CHECK_STATUS != "skipped" ]]; then
+            gh issue close "$issue_number" \
+              --repo "${{ github.repository }}" \
+              --comment "Resolved in $RUN_URL (status: \`$CHECK_STATUS\`, pinned: \`$CHECK_PINNED\`, upstream: \`$CHECK_UPSTREAM\`)."
+          fi

@@ -37,7 +37,7 @@ let
 
   asset =
     platformSources.${variant}
-      or (throw "antigravity-cli: unsupported variant ${variant} on ${system}");
+      or (throw "antigravity-cli: upstream ${version} does not provide a ${variant} build for ${system}");
 
   useAutoPatchelf = stdenvNoCC.hostPlatform.isElf && variant == "glibc";
 
@@ -56,13 +56,14 @@ stdenvNoCC.mkDerivation {
   strictDeps = true;
   __structuredAttrs = true;
 
-  # GCS is the direct origin; GitHub Releases serves byte-identical archives
-  # as a fallback mirror verified against the same SHA-512 hash.
+  # GCS is the direct origin; GitHub Releases is attached as a fallback mirror
+  # when the corresponding release asset is published and hash-verified.
   src = fetchurl {
-    urls = [
-      asset.gcsUrl
-      "https://github.com/google-antigravity/antigravity-cli/releases/download/${version}/${asset.githubAsset}"
-    ];
+    urls =
+      singleton asset.gcsUrl
+      ++
+        optional (asset ? githubAsset && asset.githubAsset != null && asset.githubAsset != "")
+          "https://github.com/google-antigravity/antigravity-cli/releases/download/${version}/${asset.githubAsset}";
     inherit (asset) hash;
   };
 

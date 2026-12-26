@@ -3,6 +3,7 @@
   stdenv,
   fetchurl,
   alsa-lib,
+  appimageTools ? null,
   at-spi2-atk,
   at-spi2-core,
   atk,
@@ -10,7 +11,6 @@
   cairo,
   cups,
   dbus,
-  dpkg,
   expat,
   glib,
   glibc,
@@ -42,204 +42,222 @@
   extraRuntimeInputs ? [ ],
 }:
 let
-  inherit (lib.attrsets) attrNames optionalAttrs;
+  inherit (lib.attrsets) attrNames;
   inherit (lib.lists) optional optionals singleton;
   inherit (lib.strings) escapeShellArg makeBinPath optionalString;
   inherit (lib.trivial) importJSON;
 
   sources = importJSON ./sources.json;
-  inherit (sources) version;
 
   system = stdenv.hostPlatform.system;
   isLinux = stdenv.hostPlatform.isLinux;
   isDarwin = stdenv.hostPlatform.isDarwin;
 
-  asset = sources.platforms.${system} or (throw "antigravity-hub: unsupported system ${system}");
+  asset = sources.${system} or (throw "antigravity-hub: unsupported system ${system}");
+  inherit (asset) version;
+
+  rawSrc = fetchurl {
+    inherit (asset) url hash;
+  };
+
+  appimageContents = appimageTools.extract {
+    pname = "antigravity-hub";
+    inherit version;
+    src = rawSrc;
+  };
 
   runtimePath = makeBinPath extraRuntimeInputs;
 in
-stdenv.mkDerivation (
-  {
-    pname = "antigravity-hub";
-    inherit version;
+stdenv.mkDerivation {
+  pname = "antigravity-hub";
+  inherit version;
 
-    strictDeps = true;
-    __structuredAttrs = true;
+  strictDeps = true;
+  __structuredAttrs = true;
 
-    src = fetchurl {
-      inherit (asset) url hash;
-    };
+  src = if isLinux then appimageContents else rawSrc;
 
-    dontConfigure = true;
-    dontBuild = true;
-    # Preserves macOS code signatures inside Antigravity.app.
-    dontFixup = isDarwin;
-    # Wrapper is created in postFixup on Linux to include Wayland and user flags.
-    dontWrapGApps = true;
+  dontUnpack = isLinux;
+  dontConfigure = true;
+  dontBuild = true;
+  # Preserves macOS code signatures inside Antigravity.app.
+  dontFixup = isDarwin;
+  # Wrapper is created in postFixup on Linux to include Wayland and user flags.
+  dontWrapGApps = true;
 
-    nativeBuildInputs =
-      optionals isLinux [
-        autoPatchelfHook
-        dpkg
-        makeShellWrapper
-        wrapGAppsHook3
-      ]
-      ++ optionals isDarwin [
-        makeShellWrapper
-        unzip
-      ];
-
-    buildInputs = optionals isLinux [
-      alsa-lib
-      at-spi2-atk
-      at-spi2-core
-      atk
-      cairo
-      cups
-      dbus
-      expat
-      glib
-      glibc
-      gsettings-desktop-schemas
-      gtk3
-      libgbm
-      libx11
-      libxcb
-      libxcomposite
-      libxdamage
-      libxext
-      libxfixes
-      libxkbcommon
-      libxrandr
-      nspr
-      nss
-      pango
-      systemdLibs
+  nativeBuildInputs =
+    optionals isLinux [
+      autoPatchelfHook
+      makeShellWrapper
+      wrapGAppsHook3
+    ]
+    ++ optionals isDarwin [
+      makeShellWrapper
+      unzip
     ];
 
-    # Loaded via dlopen() by Electron, so autoPatchelfHook cannot discover them.
-    runtimeDependencies = optionals isLinux (
-      map lib.getLib [
-        libnotify
-        libpulseaudio
-        libsecret
-        pipewire
-      ]
-    );
+  buildInputs = optionals isLinux [
+    alsa-lib
+    at-spi2-atk
+    at-spi2-core
+    atk
+    cairo
+    cups
+    dbus
+    expat
+    glib
+    glibc
+    gsettings-desktop-schemas
+    gtk3
+    libgbm
+    libx11
+    libxcb
+    libxcomposite
+    libxdamage
+    libxext
+    libxfixes
+    libxkbcommon
+    libxrandr
+    nspr
+    nss
+    pango
+    systemdLibs
+  ];
 
-    # Bundled ANGLE libraries dlopen() libGL, and hosts running envfs
-    # (/lib -> /usr/lib) need an explicit glibc DT_RUNPATH on patched ELFs.
-    appendRunpaths = optionals isLinux [
-      "${lib.getLib libGL}/lib"
-      "${lib.getLib glibc}/lib"
-    ];
+  # Loaded via dlopen() by Electron, so autoPatchelfHook cannot discover them.
+  runtimeDependencies = optionals isLinux (
+    map lib.getLib [
+      libnotify
+      libpulseaudio
+      libsecret
+      pipewire
+    ]
+  );
 
-    installPhase =
-      if isDarwin then
-        /* bash */ ''
-          runHook preInstall
+  # Bundled ANGLE libraries dlopen() libGL, and hosts running envfs
+  # (/lib -> /usr/lib) need an explicit glibc DT_RUNPATH on patched ELFs.
+  appendRunpaths = optionals isLinux [
+    "${lib.getLib libGL}/lib"
+    "${lib.getLib glibc}/lib"
+  ];
 
-          mkdir -p "$out/Applications/Antigravity.app" "$out/bin"
-          cp -a . "$out/Applications/Antigravity.app"
+  installPhase =
+    if isDarwin then
+      /* bash */ ''
+        runHook preInstall
 
-          wrapperArgs=()
-          ${optionalString (extraRuntimeInputs != [ ]) ''wrapperArgs+=(--suffix PATH : "${runtimePath}")''}
-          ${optionalString (
-            commandLineArgs != ""
-          ) "wrapperArgs+=(--add-flags ${escapeShellArg commandLineArgs})"}
-          makeShellWrapper "$out/Applications/Antigravity.app/Contents/MacOS/Antigravity" "$out/bin/antigravity" \
-            "''${wrapperArgs[@]}"
+        mkdir -p "$out/Applications/Antigravity.app" "$out/bin"
+        cp -a . "$out/Applications/Antigravity.app"
 
-          runHook postInstall
-        ''
-      else
-        /* bash */ ''
-          runHook preInstall
+        wrapperArgs=()
+        ${optionalString (extraRuntimeInputs != [ ]) ''wrapperArgs+=(--suffix PATH : "${runtimePath}")''}
+        ${optionalString (
+          commandLineArgs != ""
+        ) "wrapperArgs+=(--add-flags ${escapeShellArg commandLineArgs})"}
+        makeShellWrapper "$out/Applications/Antigravity.app/Contents/MacOS/Antigravity" "$out/bin/antigravity" \
+          "''${wrapperArgs[@]}"
 
-          mkdir -p "$out/share/antigravity" "$out/share/applications" "$out/share/icons"
-          cp -a opt/Antigravity/. "$out/share/antigravity/"
-          cp -a usr/share/icons/. "$out/share/icons/"
+        runHook postInstall
+      ''
+    else
+      /* bash */ ''
+        runHook preInstall
 
-          install -Dm644 usr/share/applications/antigravity.desktop \
-            "$out/share/applications/antigravity.desktop"
-          substituteInPlace "$out/share/applications/antigravity.desktop" \
-            --replace-fail "/opt/Antigravity/antigravity" "antigravity"
+        mkdir -p "$out/share/antigravity" "$out/share/applications" "$out/share/icons"
+        cp -a "${appimageContents}/." "$out/share/antigravity/"
+        chmod -R u+w "$out/share/antigravity"
+        rm -rf \
+          "$out/share/antigravity/AppRun" \
+          "$out/share/antigravity/.DirIcon" \
+          "$out/share/antigravity/usr" \
+          "$out/share/antigravity"/*.desktop
 
-          runHook postInstall
-        '';
+        if [[ -d "${appimageContents}/usr/share/icons" ]]; then
+          cp -a "${appimageContents}/usr/share/icons/." "$out/share/icons/"
+          chmod -R u+w "$out/share/icons"
+        fi
 
-    # wrapGAppsHook3 uses makeBinaryWrapper, which cannot expand shell variables
-    # in --add-flags, so we use makeShellWrapper here.
-    postFixup = optionalString isLinux /* bash */ ''
-      wrapperArgs=("''${gappsWrapperArgs[@]}")
-      ${optionalString (extraRuntimeInputs != [ ]) ''wrapperArgs+=(--suffix PATH : "${runtimePath}")''}
-      wrapperArgs+=(--add-flags "\''${NIXOS_OZONE_WL:+\''${WAYLAND_DISPLAY:+--ozone-platform-hint=auto --enable-features=WaylandWindowDecorations}}")
-      ${optionalString (
-        commandLineArgs != ""
-      ) "wrapperArgs+=(--add-flags ${escapeShellArg commandLineArgs})"}
-      makeShellWrapper "$out/share/antigravity/antigravity" "$out/bin/antigravity" \
-        "''${wrapperArgs[@]}"
-    '';
+        desktop_file=$(find "${appimageContents}" -maxdepth 1 -name '*.desktop' | head -n 1)
+        if [[ -z $desktop_file ]]; then
+          desktop_file=$(find "${appimageContents}" -name '*.desktop' | head -n 1)
+        fi
+        if [[ -z $desktop_file ]]; then
+          echo "antigravity-hub: no .desktop file found in extracted AppImage" >&2
+          exit 1
+        fi
 
-    nativeInstallCheckInputs = optional isLinux patchelf;
-    doInstallCheck = true;
+        install -Dm644 "$desktop_file" "$out/share/applications/antigravity.desktop"
+        sed -i -E 's|^Exec=([^[:space:]]+)([[:space:]]+--no-sandbox)?|Exec=antigravity|' \
+          "$out/share/applications/antigravity.desktop"
+        grep -q '^Exec=antigravity' "$out/share/applications/antigravity.desktop"
 
-    installCheckPhase =
-      if isDarwin then
-        /* bash */ ''
-          runHook preInstallCheck
+        runHook postInstall
+      '';
 
-          test -x "$out/Applications/Antigravity.app/Contents/MacOS/Antigravity"
-          test -x "$out/bin/antigravity"
-          grep -q "<string>${version}</string>" "$out/Applications/Antigravity.app/Contents/Info.plist"
+  # wrapGAppsHook3 uses makeBinaryWrapper, which cannot expand shell variables
+  # in --add-flags, so we use makeShellWrapper here.
+  postFixup = optionalString isLinux /* bash */ ''
+    wrapperArgs=("''${gappsWrapperArgs[@]}")
+    ${optionalString (extraRuntimeInputs != [ ]) ''wrapperArgs+=(--suffix PATH : "${runtimePath}")''}
+    wrapperArgs+=(--add-flags "\''${NIXOS_OZONE_WL:+\''${WAYLAND_DISPLAY:+--ozone-platform-hint=auto --enable-features=WaylandWindowDecorations}}")
+    ${optionalString (
+      commandLineArgs != ""
+    ) "wrapperArgs+=(--add-flags ${escapeShellArg commandLineArgs})"}
+    makeShellWrapper "$out/share/antigravity/antigravity" "$out/bin/antigravity" \
+      "''${wrapperArgs[@]}"
+  '';
 
-          runHook postInstallCheck
-        ''
-      else
-        /* bash */ ''
-          runHook preInstallCheck
+  nativeInstallCheckInputs = optional isLinux patchelf;
+  doInstallCheck = true;
 
-          test -x "$out/bin/antigravity"
-          rpath=$(patchelf --print-rpath "$out/share/antigravity/antigravity")
-          case ":$rpath:" in
-            *":${lib.getLib glibc}/lib:"*) ;;
-            *)
-              echo "antigravity-hub: missing ${lib.getLib glibc}/lib in DT_RUNPATH ($rpath)" >&2
-              exit 1
-              ;;
-          esac
-          case ":$rpath:" in
-            *":${lib.getLib libGL}/lib:"*) ;;
-            *)
-              echo "antigravity-hub: missing ${lib.getLib libGL}/lib in DT_RUNPATH ($rpath)" >&2
-              exit 1
-              ;;
-          esac
+  installCheckPhase =
+    if isDarwin then
+      /* bash */ ''
+        runHook preInstallCheck
 
-          runHook postInstallCheck
-        '';
+        test -x "$out/Applications/Antigravity.app/Contents/MacOS/Antigravity"
+        test -x "$out/bin/antigravity"
+        grep -q "<string>${version}</string>" "$out/Applications/Antigravity.app/Contents/Info.plist"
 
-    passthru = {
-      inherit sources;
-      inherit (sources) buildId;
-    };
+        runHook postInstallCheck
+      ''
+    else
+      /* bash */ ''
+        runHook preInstallCheck
 
-    meta = {
-      description = "Google Antigravity desktop application for managing autonomous agents";
-      homepage = "https://antigravity.google/product/antigravity-2";
-      downloadPage = "https://antigravity.google/download";
-      changelog = "https://antigravity.google/docs/changelog";
-      license = lib.licenses.unfree;
-      sourceProvenance = singleton lib.sourceTypes.binaryNativeCode;
-      platforms = attrNames sources.platforms;
-      mainProgram = "antigravity";
-    };
-  }
-  // optionalAttrs isLinux {
-    unpackPhase = /* bash */ ''
-      runHook preUnpack
-      dpkg-deb -x "$src" .
-      runHook postUnpack
-    '';
-  }
-)
+        test -x "$out/bin/antigravity"
+        rpath=$(patchelf --print-rpath "$out/share/antigravity/antigravity")
+        case ":$rpath:" in
+          *":${lib.getLib glibc}/lib:"*) ;;
+          *)
+            echo "antigravity-hub: missing ${lib.getLib glibc}/lib in DT_RUNPATH ($rpath)" >&2
+            exit 1
+            ;;
+        esac
+        case ":$rpath:" in
+          *":${lib.getLib libGL}/lib:"*) ;;
+          *)
+            echo "antigravity-hub: missing ${lib.getLib libGL}/lib in DT_RUNPATH ($rpath)" >&2
+            exit 1
+            ;;
+        esac
+
+        runHook postInstallCheck
+      '';
+
+  passthru = {
+    inherit sources;
+    inherit (asset) buildId;
+  };
+
+  meta = {
+    description = "Google Antigravity desktop application for managing autonomous agents";
+    homepage = "https://antigravity.google/product/antigravity-2";
+    downloadPage = "https://antigravity.google/download";
+    changelog = "https://antigravity.google/docs/changelog";
+    license = lib.licenses.unfree;
+    sourceProvenance = singleton lib.sourceTypes.binaryNativeCode;
+    platforms = attrNames sources;
+    mainProgram = "antigravity";
+  };
+}
