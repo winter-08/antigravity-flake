@@ -203,7 +203,7 @@ stdenv.mkDerivation {
     ${optionalString (
       commandLineArgs != ""
     ) "wrapperArgs+=(--add-flags ${escapeShellArg commandLineArgs})"}
-    makeShellWrapper "$out/share/antigravity/antigravity" "$out/bin/antigravity" \
+    makeShellWrapper "$out/share/antigravity/antigravity-app" "$out/bin/antigravity" \
       "''${wrapperArgs[@]}"
   '';
 
@@ -226,7 +226,7 @@ stdenv.mkDerivation {
         runHook preInstallCheck
 
         test -x "$out/bin/antigravity"
-        rpath=$(patchelf --print-rpath "$out/share/antigravity/antigravity")
+        rpath=$(patchelf --print-rpath "$out/share/antigravity/antigravity-app")
         case ":$rpath:" in
           *":${lib.getLib glibc}/lib:"*) ;;
           *)
